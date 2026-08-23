@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!--
+  ⚠️ 修改本文件（或本项目任何文件）之前：
+  1. 完整阅读仓库根目录 AGENTS.md；
+  2. 阅读 CHANGELOG.md 中最新的 [Unreleased] 区块与最近 3 条记录；
+  3. 开工前在 CHANGELOG.md 的 [Unreleased] 区块登记本次改动。
+  这是跨设备协作的强制流程，任何 AI 助手都必须遵守。
+-->
+<html lang="zh-CN" data-theme="auto">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="description" content="本地运行的记忆训练应用：录入数据，循环随机出题练习。">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>记忆训练</title>
+  <link rel="icon" href="./icons/icon-32.png" type="image/png">
+  <link rel="apple-touch-icon" href="./icons/icon-180.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <main id="app" class="app-shell"></main>
+  <div id="toast-root" class="toast-root"></div>
+  <div id="modal-root"></div>
+  <input type="file" id="import-file" accept=".json,application/json" hidden>
+  <noscript><p style="padding:2rem;text-align:center">本应用需要启用 JavaScript。</p></noscript>
+  <script src="./js/core.js"></script>
+  <script src="./js/storage.js"></script>
+  <script src="./js/ui.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
