@@ -147,4 +147,8 @@ node tools/smoke-test.js      # 核心逻辑冒烟测试（必须全绿）
 
 - 仓库：`Flamingo416/memory-drill`（公开；数据不在仓库中）。
 - 提交身份：`Flamingo416 <Flamingo416@users.noreply.github.com>`。
+- 网络提示（2026-08-23 实测）：本机直连 `github.com:443` 可能不通，而 `api.github.com`
+  与 `ssh.github.com:443` 可用。origin 已设置为
+  `ssh://git@ssh.github.com:443/Flamingo416/memory-drill.git`，推送失败时优先走该地址；
+  换设备克隆同样可用：`git clone ssh://git@ssh.github.com:443/Flamingo416/memory-drill.git`。
 - 当前版本：`0.1.1`（2026-08-23）。
