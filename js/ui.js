@@ -268,7 +268,7 @@ const UI = (() => {
 
   /* ---------- 视图：记录数据 ---------- */
 
-  function renderRecord() {
+  function renderRecord(opts = {}) {
     const dk = deck();
     const st = Core.deckStats(dk);
     const m = app().record;
@@ -311,10 +311,12 @@ const UI = (() => {
     html += '<button class="btn btn-sm" data-action="goto" data-view="overview">查看全部 / 编辑 →</button></div>';
 
     document.getElementById('app').innerHTML = html;
-    const nameEl = document.getElementById('record-name');
-    if (nameEl) {
-      nameEl.focus();
-      nameEl.setSelectionRange(nameEl.value.length, nameEl.value.length);
+    if (opts.focusStation !== false) {
+      const nameEl = document.getElementById('record-name');
+      if (nameEl) {
+        nameEl.focus();
+        nameEl.setSelectionRange(nameEl.value.length, nameEl.value.length);
+      }
     }
   }
 

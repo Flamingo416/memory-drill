@@ -3,7 +3,7 @@
  * 以保证所有设备能更新缓存。 */
 'use strict';
 
-const CACHE = 'memory-drill-v1';
+const CACHE = 'memory-drill-v2';
 
 const ASSETS = [
   './index.html',

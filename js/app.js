@@ -168,6 +168,11 @@
 
   /* ---------- 录入流程 ---------- */
 
+  function focusRecordLineInput() {
+    const input = document.querySelector('form[data-form="record-add-line"] input[name="line"]');
+    if (input) input.focus();
+  }
+
   function addRecordLines(arr) {
     let added = 0;
     for (const raw of arr) {
@@ -181,7 +186,7 @@
       App.record.lines.push(n);
       added += 1;
     }
-    if (added && App.currentView === 'record') UI.renderRecord();
+    if (added && App.currentView === 'record') UI.renderRecord({ focusStation: false });
     return added;
   }
 
@@ -245,6 +250,7 @@
       return;
     }
     addRecordLines(parts);
+    focusRecordLineInput();
     UI.toast('已批量添加', 'success');
   }
 
@@ -434,7 +440,8 @@
         }
         case 'remove-record-chip': {
           App.record.lines.splice(Number(el.dataset.idx), 1);
-          UI.renderRecord();
+          UI.renderRecord({ focusStation: false });
+          focusRecordLineInput();
           break;
         }
         case 'save-station': saveStation(); break;
@@ -472,6 +479,7 @@
           if (v) {
             addRecordLines([v]);
             f.reset();
+            focusRecordLineInput();
           }
           break;
         }
@@ -495,6 +503,18 @@
     document.addEventListener('input', (e) => {
       if (e.target && e.target.id === 'record-name') {
         App.record.name = e.target.value;
+      }
+    });
+
+    // 练习结果页：按回车直接进入下一题（输入框/按钮/弹窗内不劫持）
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'button' || tag === 'select' || tag === 'a' ||
+          (e.target && e.target.isContentEditable)) return;
+      if (App.currentView === 'practice' && App.phase === 'result' && App.practice) {
+        e.preventDefault();
+        nextQuestion();
       }
     });
 

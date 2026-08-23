@@ -147,4 +147,4 @@ node tools/smoke-test.js      # 核心逻辑冒烟测试（必须全绿）
 
 - 仓库：`Flamingo416/memory-drill`（公开；数据不在仓库中）。
 - 提交身份：`Flamingo416 <Flamingo416@users.noreply.github.com>`。
-- 当前版本：`0.1.0`（2026-08-23 首次发布）。
+- 当前版本：`0.1.1`（2026-08-23）。
