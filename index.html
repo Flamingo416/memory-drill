@@ -11,6 +11,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
+  <!-- 隐私硬约束：connect-src 'self' 从浏览器层面禁止向任何外部服务器发送数据，
+       录入的变电站/线路信息只存 localStorage，绝不自动上传。修改前先读 AGENTS.md。 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'">
   <meta name="theme-color" content="#4f46e5">
   <meta name="description" content="本地运行的记忆训练应用：录入数据，循环随机出题练习。">
   <meta name="apple-mobile-web-app-capable" content="yes">

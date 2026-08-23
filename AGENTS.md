@@ -36,7 +36,14 @@
    （a）递增 `Core.SCHEMA_VERSION`；（b）在 `storage.js` 的 `migrate()` 中写逐级迁移逻辑；
    （c）在 CHANGELOG 中说明。**禁止破坏老用户的已有数据。**
 4. **题库通用化**：核心面向"题库（Deck）+ 题型模板"，换主题 / 换题型只扩展、不改底层。
-5. 用户数据（localStorage、导出文件）**永远不要提交进 git 仓库**。
+5. 用户数据（localStorage、导出文件）**永远不要提交进 git 仓库**（.gitignore 已含导出文件匹配）。
+6. **隐私硬约束（用户明确要求）：录入的变电站/线路信息禁止上传。**
+   - 数据只允许存在于浏览器 localStorage 与应用内手动导出的文件/剪贴板中；
+   - `index.html` 的 CSP 已设 `connect-src 'self'`，从浏览器层面禁止一切外部网络请求——
+     任何"加个统计/云同步/上报"类改动都与此约束冲突，必须先征得用户同意并更新本文件；
+   - `sw.js` 只允许缓存同源 GET 静态资源，禁止改写为转发任何用户数据；
+   - 每次发布前用 `grep -rnE "fetch\(|XMLHttpRequest|WebSocket|sendBeacon" js/ sw.js index.html`
+     自查：唯一允许出现的 fetch 是 sw.js 中的同源静态资源缓存。
 
 ---
 
@@ -151,4 +158,4 @@ node tools/smoke-test.js      # 核心逻辑冒烟测试（必须全绿）
   与 `ssh.github.com:443` 可用。origin 已设置为
   `ssh://git@ssh.github.com:443/Flamingo416/memory-drill.git`，推送失败时优先走该地址；
   换设备克隆同样可用：`git clone ssh://git@ssh.github.com:443/Flamingo416/memory-drill.git`。
-- 当前版本：`0.1.1`（2026-08-23）。
+- 当前版本：`0.1.2`（2026-08-23）。

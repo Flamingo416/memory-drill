@@ -2,3 +2,7 @@
 desktop.ini
 Thumbs.db
 *.log
+# 用户数据导出文件：禁止提交进仓库
+记忆训练数据导出-*.json
+*数据导出*.json
+*.export.json

@@ -275,6 +275,7 @@ const UI = (() => {
     const modeLabel = m.mode === 'new' ? '全新录入' : '追加录入';
 
     let html = header('记录数据', 'home');
+    html += '<p class="hint privacy-note">🔒 录入的数据只保存在本机浏览器，不会自动上传到任何服务器。</p>';
     html += '<div class="card">' +
       '<div class="card-head"><h2>' + modeLabel + '</h2>' +
       '<span class="muted">已保存 ' + st.entityCount + ' 个' + esc(dk.entityLabel) + ' · ' + st.itemCount + ' 条' + esc(dk.itemLabel) + '</span></div>';
@@ -524,7 +525,7 @@ const UI = (() => {
     html += '<div class="card"><h2>ℹ️ 关于</h2>' +
       '<ul class="list">' +
       '<li>版本：v' + esc(Core.APP_VERSION) + '</li>' +
-      '<li>数据只保存在本机浏览器（localStorage），不上传任何服务器。</li>' +
+      '<li>🔒 隐私保证：录入的数据只保存在本机浏览器（localStorage），绝不自动上传；页面已通过内容安全策略（connect-src \'self\'）从浏览器层面禁止一切外部网络请求。</li>' +
       '<li>协作文档：AGENTS.md / CHANGELOG.md（供迭代的 AI 助手阅读）</li>' +
       '<li>项目地址：<a href="https://flamingo416.github.io/memory-drill/" target="_blank" rel="noopener">flamingo416.github.io/memory-drill</a></li>' +
       '</ul></div>';
