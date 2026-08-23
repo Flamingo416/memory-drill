@@ -7,6 +7,10 @@ const Storage = (() => {
     ? window.Core
     : require('./core.js');
 
+  const CryptoModule = (typeof window !== 'undefined' && window.CryptoModule)
+    ? window.CryptoModule
+    : require('./crypto.js');
+
   const KEY = 'memorydrill.data.v1';
   const SETTINGS_KEY = 'memorydrill.settings.v1';
 
@@ -134,8 +138,40 @@ const Storage = (() => {
 
   /* ---------- 导出 / 导入 ---------- */
 
+  /** 明文 JSON（仅供内部使用，UI 导出入口一律走加密版本） */
   function exportJson() {
     return JSON.stringify(load(), null, 2);
+  }
+
+  /** 加密 JSON 文件内容（信封 JSON，肉眼不可读） */
+  async function exportEncryptedJson(password) {
+    return JSON.stringify(await CryptoModule.encrypt(exportJson(), password), null, 2);
+  }
+
+  /** 加密文本（单行 "MDENC1:" + base64，可走剪贴板/微信） */
+  async function exportEncryptedText(password) {
+    return CryptoModule.encryptToText(exportJson(), password);
+  }
+
+  /** 识别导入内容格式：encrypted-text | encrypted-json | plain-json | plain-text */
+  function detectFormat(text) {
+    return CryptoModule.detect(text);
+  }
+
+  /**
+   * 导入任意格式（加密格式需密码）。返回 Core.deckStats 结果。
+   * 旧明文 JSON / 旧明文文本保持兼容。
+   */
+  async function importAny(text, password = null) {
+    const fmt = CryptoModule.detect(text);
+    if (fmt === 'encrypted-json' || fmt === 'encrypted-text') {
+      if (!password) throw new Error('需要解密密码');
+      const plain = await CryptoModule.decryptAny(text, password);
+      return importJson(plain);
+    }
+    if (fmt === 'plain-json') return importJson(text);
+    if (fmt === 'plain-text') return importText(text);
+    throw new Error('无法识别的数据格式');
   }
 
   /** 文本格式：以「【变电站】名称」开头的区块，区块内每行一条线路。 */
@@ -229,7 +265,11 @@ const Storage = (() => {
     resetAll,
     replaceData,
     exportJson,
+    exportEncryptedJson,
+    exportEncryptedText,
     exportText,
+    detectFormat,
+    importAny,
     importJson,
     importText,
     savePractice,

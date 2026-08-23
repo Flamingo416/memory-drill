@@ -340,36 +340,86 @@
     UI.toast('数据已清空', 'success');
   }
 
-  /* ---------- 导出 / 导入 ---------- */
+  /* ---------- 导出 / 导入（一律加密，旧明文导入兼容） ---------- */
 
-  function exportJson() {
-    const blob = new Blob([Storage.exportJson()], { type: 'application/json' });
-    const a = document.createElement('a');
-    const d = new Date();
-    const pad = (n) => String(n).padStart(2, '0');
-    a.href = URL.createObjectURL(blob);
-    a.download = '记忆训练数据导出-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json';
-    a.click();
-    URL.revokeObjectURL(a.href);
-    UI.toast('已导出 JSON 文件', 'success');
+  async function exportJson() {
+    if (!CryptoModule.isSupported()) {
+      UI.toast('当前环境不支持加密导出，请改用网址版（https）', 'error');
+      return;
+    }
+    const pwd = await UI.passwordDialog({
+      title: '设置导出密码',
+      message: '导出文件将被加密（AES-256）。请务必牢记密码：忘记密码将无法恢复数据。建议 10 位以上混合字母数字。',
+      placeholder: '输入导出密码',
+      confirmText: '加密并导出',
+      double: true,
+    });
+    if (!pwd) return;
+    try {
+      const content = await Storage.exportEncryptedJson(pwd);
+      const blob = new Blob([content], { type: 'application/json' });
+      const a = document.createElement('a');
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      a.href = URL.createObjectURL(blob);
+      a.download = '记忆训练数据-加密-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+      UI.toast('已导出加密 JSON 文件', 'success');
+    } catch (err) {
+      UI.toast('导出失败：' + err.message, 'error');
+    }
   }
 
   async function exportText() {
-    const text = Storage.exportText();
+    if (!CryptoModule.isSupported()) {
+      UI.toast('当前环境不支持加密导出，请改用网址版（https）', 'error');
+      return;
+    }
+    const pwd = await UI.passwordDialog({
+      title: '设置导出密码',
+      message: '导出的加密文本将通过剪贴板传输。请务必牢记密码：忘记密码将无法恢复数据。',
+      placeholder: '输入导出密码',
+      confirmText: '加密并复制',
+      double: true,
+    });
+    if (!pwd) return;
     try {
-      await navigator.clipboard.writeText(text);
-      UI.toast('已复制到剪贴板，可粘贴到微信/邮件传输', 'success');
+      const text = await Storage.exportEncryptedText(pwd);
+      try {
+        await navigator.clipboard.writeText(text);
+        UI.toast('已复制加密文本到剪贴板，可粘贴到微信/邮件传输', 'success');
+      } catch (err) {
+        await UI.promptArea('手动复制', {
+          message: '自动复制失败，请手动全选复制以下加密文本：',
+          value: text,
+          confirmText: '关闭',
+          allowEmpty: true,
+        });
+      }
     } catch (err) {
-      await UI.promptArea('手动复制', {
-        message: '自动复制失败，请手动全选复制以下内容：',
-        value: text,
-        confirmText: '关闭',
-        allowEmpty: true,
-      });
+      UI.toast('导出失败：' + err.message, 'error');
     }
   }
 
   async function doImport(text, source) {
+    const fmt = Storage.detectFormat(text);
+    let plain = null;
+    if (fmt === 'encrypted-json' || fmt === 'encrypted-text') {
+      const pwd = await UI.passwordDialog({
+        title: '输入解密密码',
+        message: '该数据已加密（来源：' + source + '）。请输入导出时设置的密码。',
+        placeholder: '输入解密密码',
+        confirmText: '解密',
+      });
+      if (!pwd) return;
+      try {
+        plain = await CryptoModule.decryptAny(text, pwd);
+      } catch (err) {
+        UI.toast('解密失败：' + err.message, 'error');
+        return;
+      }
+    }
     const ok = await UI.modal({
       title: '导入数据',
       message: '导入将覆盖本机当前的全部数据（来源：' + source + '），确定继续吗？',
@@ -378,9 +428,14 @@
     });
     if (!ok) return;
     try {
-      const stats = text.trim().startsWith('{')
-        ? Storage.importJson(text)
-        : Storage.importText(text);
+      let stats;
+      if (plain !== null) {
+        stats = Storage.importJson(plain);
+      } else if (fmt === 'plain-json') {
+        stats = Storage.importJson(text);
+      } else {
+        stats = Storage.importText(text);
+      }
       App.practice = null;
       App.record = { mode: 'append', name: '', lines: [] };
       UI.toast('导入成功：' + stats.entityCount + ' 个' + deck().entityLabel +
@@ -393,7 +448,7 @@
 
   async function importTextDialog() {
     const text = await UI.promptArea('粘贴导入', {
-      message: '粘贴 JSON 或导出的文本格式（以「【变电站】名称」开头的区块）。',
+      message: '粘贴加密文本（MDENC1: 开头）、加密 JSON、旧版明文 JSON 或旧版文本格式，应用会自动识别。',
       placeholder: '在此粘贴……',
     });
     if (!text) return;

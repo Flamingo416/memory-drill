@@ -127,6 +127,85 @@ const UI = (() => {
     });
   }
 
+  /**
+   * 密码弹窗：single = 输入一次（解密用）；double = 输入两次（导出设密码用）。
+   * resolve(密码字符串 | null)。密码不落盘、不记录。
+   */
+  function passwordDialog(opts = {}) {
+    return new Promise((resolve) => {
+      const root = document.getElementById('modal-root');
+      const overlay = document.createElement('div');
+      overlay.className = 'overlay';
+      const card = document.createElement('div');
+      card.className = 'modal';
+      card.setAttribute('role', 'dialog');
+
+      const close = (val) => {
+        overlay.remove();
+        document.removeEventListener('keydown', onKey);
+        resolve(val);
+      };
+      const onKey = (e) => {
+        if (e.key === 'Escape') close(null);
+      };
+      const double = !!opts.double;
+
+      let html = '<h3 class="modal-title">' + esc(opts.title || '密码') + '</h3>';
+      if (opts.message) html += '<p class="modal-msg">' + esc(opts.message) + '</p>';
+      html += '<input class="input" type="password" data-role="pwd1" placeholder="' + esc(opts.placeholder || '请输入密码') + '" autocomplete="new-password">';
+      if (double) {
+        html += '<input class="input" type="password" data-role="pwd2" placeholder="再次输入密码确认" autocomplete="new-password" style="margin-top:8px">';
+      }
+      html += '<div class="form-error" data-role="err"></div>' +
+        '<div class="modal-actions">' +
+        '<button class="btn btn-ghost" data-role="cancel" type="button">' + esc(opts.cancelText || '取消') + '</button>' +
+        '<button class="btn btn-primary" data-role="ok" type="button">' + esc(opts.confirmText || '确定') + '</button>' +
+        '</div>';
+      card.innerHTML = html;
+      overlay.appendChild(card);
+      root.appendChild(overlay);
+
+      const p1 = card.querySelector('[data-role="pwd1"]');
+      const p2 = card.querySelector('[data-role="pwd2"]');
+      const err = card.querySelector('[data-role="err"]');
+
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) close(null);
+      });
+      card.querySelector('[data-role="cancel"]').addEventListener('click', () => close(null));
+      card.querySelector('[data-role="ok"]').addEventListener('click', () => {
+        if (!p1.value) {
+          err.textContent = '请输入密码';
+          p1.focus();
+          return;
+        }
+        if (double && p1.value !== p2.value) {
+          err.textContent = '两次输入的密码不一致';
+          p2.focus();
+          return;
+        }
+        close(p1.value);
+      });
+      p1.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (double && !p2.value) p2.focus();
+          else card.querySelector('[data-role="ok"]').click();
+        }
+      });
+      if (p2) {
+        p2.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            card.querySelector('[data-role="ok"]').click();
+          }
+        });
+      }
+      document.addEventListener('keydown', onKey);
+      p1.focus();
+    });
+  }
+
   /* ---------- 通用片段 ---------- */
 
   function themeLabel() {
@@ -501,18 +580,18 @@ const UI = (() => {
   function renderSettings() {
     let html = header('设置与数据', 'home');
 
-    html += '<div class="card"><h2>📤 数据导出</h2>' +
-      '<p class="muted">导出后通过微信/邮件等发到另一台设备，再在那里导入。</p>' +
+    html += '<div class="card"><h2>📤 数据导出（加密）</h2>' +
+      '<p class="muted">导出内容一律 AES-256 加密，需先设置密码；请务必牢记密码，忘记后数据无法恢复。导出后通过微信/邮件等发到另一台设备导入。</p>' +
       '<div class="btn-row">' +
-      '<button class="btn" data-action="export-json">导出 JSON 文件</button>' +
-      '<button class="btn" data-action="export-text">复制文本</button>' +
+      '<button class="btn" data-action="export-json">导出加密 JSON 文件</button>' +
+      '<button class="btn" data-action="export-text">复制加密文本</button>' +
       '</div></div>';
 
     html += '<div class="card"><h2>📥 数据导入</h2>' +
-      '<p class="muted">⚠️ 导入会覆盖本机当前的全部数据。</p>' +
+      '<p class="muted">自动识别加密文件（需输入密码）与旧版明文文件；⚠️ 导入会覆盖本机当前的全部数据。</p>' +
       '<div class="btn-row">' +
       '<button class="btn" data-action="import-json">选择 JSON 文件</button>' +
-      '<button class="btn" data-action="import-text">粘贴导入（JSON/文本）</button>' +
+      '<button class="btn" data-action="import-text">粘贴导入（加密/旧明文）</button>' +
       '</div></div>';
 
     html += '<div class="card"><h2>🎨 外观</h2>' +
@@ -539,6 +618,7 @@ const UI = (() => {
     modal,
     promptText,
     promptArea,
+    passwordDialog,
     fmtDuration,
     renderHome,
     renderModes,

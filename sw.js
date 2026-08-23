@@ -3,12 +3,13 @@
  * 以保证所有设备能更新缓存。 */
 'use strict';
 
-const CACHE = 'memory-drill-v2';
+const CACHE = 'memory-drill-v3';
 
 const ASSETS = [
   './index.html',
   './css/style.css',
   './js/core.js',
+  './js/crypto.js',
   './js/storage.js',
   './js/ui.js',
   './js/app.js',

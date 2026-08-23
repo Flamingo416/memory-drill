@@ -44,6 +44,9 @@
    - `sw.js` 只允许缓存同源 GET 静态资源，禁止改写为转发任何用户数据；
    - 每次发布前用 `grep -rnE "fetch\(|XMLHttpRequest|WebSocket|sendBeacon" js/ sw.js index.html`
      自查：唯一允许出现的 fetch 是 sw.js 中的同源静态资源缓存。
+7. **导出加密约定**：UI 的导出入口一律加密（密码方案）；**不得恢复明文导出按钮**。
+   旧明文文件的导入兼容必须保留。密码不落盘、不进 localStorage、不写日志、不进提交信息；
+   忘记密码无恢复途径，界面必须持续警示。加密信封格式见 `js/crypto.js` 头部注释。
 
 ---
 
@@ -54,6 +57,7 @@
 | `index.html` | 唯一页面入口 | 顶部注释即强制阅读提醒；不引入外部资源 |
 | `css/style.css` | 全部样式（明暗主题、响应式） | 明暗主题变量集中在 `:root` 与 `:root[data-theme="dark"]` |
 | `js/core.js` | **纯逻辑层**（无 DOM）：数据模型、归一化、题库生成、判题、会话轮次 | 可被 Node 直接 require；`APP_VERSION` 在此定义 |
+| `js/crypto.js` | 导出加密/解密（PBKDF2-SHA-256 + AES-256-GCM，浏览器原生 Web Crypto） | 密码绝不落盘；改格式必须升 `FORMAT_VERSION` 并保兼容 |
 | `js/storage.js` | localStorage 持久化、schema 迁移、导出/导入 | schema 变更必须走 `migrate()` |
 | `js/ui.js` | 视图渲染、Toast、模态框 | 不持有业务状态 |
 | `js/app.js` | 路由、事件绑定、交互状态（`window.App`） | 业务状态唯一来源 |
@@ -89,6 +93,12 @@
   lastWrongQuestions: []       // 供"重练错题"
 }
 ```
+
+### 导出 / 导入格式（四种，导入自动识别）
+
+1. 加密 JSON：`{"format":"memorydrill.encrypted", ...}` 信封（AES-256-GCM）；
+2. 加密文本：单行 `MDENC1:` + base64（剪贴板/微信通道）；
+3. 旧明文 JSON（兼容导入）；4. 旧明文文本（`【变电站】` 区块，兼容导入）。
 
 ### 关键语义（判题与出题依赖，改动必须过测试）
 
@@ -158,4 +168,4 @@ node tools/smoke-test.js      # 核心逻辑冒烟测试（必须全绿）
   与 `ssh.github.com:443` 可用。origin 已设置为
   `ssh://git@ssh.github.com:443/Flamingo416/memory-drill.git`，推送失败时优先走该地址；
   换设备克隆同样可用：`git clone ssh://git@ssh.github.com:443/Flamingo416/memory-drill.git`。
-- 当前版本：`0.1.2`（2026-08-23）。
+- 当前版本：`0.2.0`（2026-08-23）。
