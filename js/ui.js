@@ -139,7 +139,7 @@ const UI = (() => {
       ? '<button class="btn btn-ghost btn-sm" data-action="goto" data-view="' + esc(back) + '">← 返回</button>'
       : '<div class="brand"><span class="brand-dot"></span>记忆训练</div>';
     return '<header class="topbar">' + backBtn +
-      '<div class="topbar-title">' + esc(title) + '</div>' +
+      (back ? '<div class="topbar-title">' + esc(title) + '</div>' : '') +
       '<button class="btn btn-ghost btn-sm" data-action="theme">' + themeLabel() + '</button>' +
       '</header>';
   }
