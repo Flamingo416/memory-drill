@@ -452,7 +452,11 @@ const UI = (() => {
     const s = app().practice;
     if (!s) return;
     const dk = deck();
-    const q = Core.currentQuestion(s);
+    const last = app().lastResult;
+    // 关键：答题阶段用“当前题”；结果阶段必须用“刚答的那道题”（App.lastResult.q）。
+    // 答完后 session.index 已指向下一题（最后一题答完会越界），不能用 currentQuestion。
+    const askQ = app().phase === 'ask' ? Core.currentQuestion(s) : null;
+    const resultQ = (app().phase !== 'ask' && last) ? last.q : null;
     const modeNames = {
       entity: esc(dk.entityLabel) + ' → ' + esc(dk.itemLabel),
       item: esc(dk.itemLabel) + ' → ' + esc(dk.entityLabel),
@@ -474,35 +478,42 @@ const UI = (() => {
       '<div class="bar"><div class="bar-fill" style="width:' + Math.round((s.index / s.order.length) * 100) + '%"></div></div>';
 
     if (app().phase === 'ask') {
-      html += '<div class="q-type">' + esc(q.promptLabel) + '</div>' +
-        '<div class="q-prompt">' + esc(q.prompt) + '</div>';
-
-      if (q.type === 'entity') {
-        html += chipsHtml(app().chips.map((l, i) => ({ name: l, idx: i })), {
-          removeAction: 'remove-chip',
-          empty: '写出该' + esc(dk.entityLabel) + '的全部' + esc(dk.itemLabel) + '，逐条输入',
-        });
-        html += '<form class="inline-form" data-form="practice-add-line">' +
-          '<input class="input" name="line" placeholder="输入' + esc(dk.itemLabel) + '后回车添加" autocomplete="off">' +
-          '<button class="btn btn-soft" type="submit">添加</button></form>' +
-          '<div class="btn-row">' +
-          '<button class="btn btn-primary" data-action="submit-entity">提交答案</button>' +
-          '<button class="btn btn-ghost" data-action="give-up">想不起来</button></div>';
+      if (!askQ) {
+        // 防御：理论上 app.js 已归一化进度，此分支不可达；给出可恢复的出口
+        html += '<div class="center"><p class="muted">练习进度异常，请结束练习后重新开始。</p>' +
+          '<button class="btn btn-primary" data-action="end-practice">结束练习</button></div>';
       } else {
-        html += '<form data-form="answer-item">' +
-          '<input class="input input-lg" name="answer" placeholder="输入对应的' + esc(dk.entityLabel) + '" autocomplete="off">' +
-          '<div class="btn-row">' +
-          '<button class="btn btn-primary" type="submit">确定</button>' +
-          '<button class="btn btn-ghost" data-action="give-up" type="button">想不起来</button></div></form>';
+        html += '<div class="q-type">' + esc(askQ.promptLabel) + '</div>' +
+          '<div class="q-prompt">' + esc(askQ.prompt) + '</div>';
+
+        if (askQ.type === 'entity') {
+          html += chipsHtml(app().chips.map((l, i) => ({ name: l, idx: i })), {
+            removeAction: 'remove-chip',
+            empty: '写出该' + esc(dk.entityLabel) + '的全部' + esc(dk.itemLabel) + '，逐条输入',
+          });
+          html += '<form class="inline-form" data-form="practice-add-line">' +
+            '<input class="input" name="line" placeholder="输入' + esc(dk.itemLabel) + '后回车添加" autocomplete="off">' +
+            '<button class="btn btn-soft" type="submit">添加</button></form>' +
+            '<div class="btn-row">' +
+            '<button class="btn btn-primary" data-action="submit-entity">提交答案</button>' +
+            '<button class="btn btn-ghost" data-action="give-up">想不起来</button></div>';
+        } else {
+          html += '<form data-form="answer-item">' +
+            '<input class="input input-lg" name="answer" placeholder="输入对应的' + esc(dk.entityLabel) + '" autocomplete="off">' +
+            '<div class="btn-row">' +
+            '<button class="btn btn-primary" type="submit">确定</button>' +
+            '<button class="btn btn-ghost" data-action="give-up" type="button">想不起来</button></div></form>';
+        }
       }
     } else {
-      const r = app().lastResult;
-      const res = r ? r.result : null;
-      if (r && res) {
+      const res = last ? last.result : null;
+      if (last && res && resultQ) {
+        html += '<div class="result-q"><span class="q-type">' + esc(resultQ.promptLabel) + '</span> ' +
+          esc(resultQ.prompt) + '</div>';
         html += '<div class="result ' + (res.correct ? 'result-ok' : 'result-bad') + '">' +
-          (res.correct ? '✅ 回答正确' : '❌ 回答错误' + (r.gaveUp ? '（已放弃）' : '')) + '</div>';
+          (res.correct ? '✅ 回答正确' : '❌ 回答错误' + (last.gaveUp ? '（已放弃）' : '')) + '</div>';
 
-        if (q.type === 'entity') {
+        if (resultQ.type === 'entity') {
           if (res.matched.length) {
             html += '<div class="result-row"><span class="tag ok">答对</span>' + chipsHtml(res.matched, { cls: 'chip-ok' }) + '</div>';
           }
@@ -519,7 +530,7 @@ const UI = (() => {
           html += '<div class="result-row"><span class="tag">对应' + esc(dk.entityLabel) + '</span>' + chipsHtml(res.allAnswers, { cls: 'chip-ok' }) + '</div>';
           if (res.matched) {
             html += '<p class="hint">你答出的「' + esc(res.matched) + '」是其中之一 ✅</p>';
-          } else if (!r.gaveUp) {
+          } else if (!last.gaveUp) {
             html += '<p class="hint">你输入的答案不在记录中。</p>';
           }
         }

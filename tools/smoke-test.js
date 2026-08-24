@@ -90,6 +90,19 @@ async function main() {
     eq(Core.buildPool(dk, 'mixed').length, 6, '混合题数');
   });
 
+  await t('混合题池同时包含两种题型（回归 v0.2.0 显示错位问题）', () => {
+    const mixed = Core.buildPool(dk, 'mixed');
+    ok(mixed.some((q) => q.type === 'entity'), '混合应含实体题');
+    ok(mixed.some((q) => q.type === 'item'), '混合应含条目题');
+  });
+
+  await t('answerCurrent 后 currentQuestion 指向下一题（结果页必须用已答题目渲染）', () => {
+    const s = Core.createSession(dk, 'mixed');
+    const first = Core.currentQuestion(s);
+    Core.answerCurrent(s, { correct: true }, false);
+    ok(Core.currentQuestion(s).id !== first.id, '索引已推进到下一题');
+  });
+
   console.log('== 判题 ==');
   const jiaQ = Core.buildPool(dk, 'entity').find((q) => q.prompt === '甲变电站');
   const gongQ = Core.buildPool(dk, 'item').find((q) => q.prompt === '共线');

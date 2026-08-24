@@ -124,6 +124,9 @@
   条目题答出任意一个对应实体即通过，展示全部对应实体。
 - 练习进度**每答一题即时持久化**，关闭页面后可从首页"继续上次练习"恢复；
   若练习开始后数据被修改（对比 `deckRevision`），恢复时提示重新开始。
+- **渲染约定（v0.2.1 回归点）**：答题阶段用 `Core.currentQuestion(session)`；
+  结果阶段必须用 `App.lastResult.q`（刚答的题）——答完后 `session.index` 已指向下一题，
+  最后一题答完会越界。恢复进度时须先归一化索引（越界则 `Core.nextQuestion`）。
 - 不限时；结算页显示总题数、正确数、正确率、用时与错题清单，可"重练错题"。
 
 ---
@@ -168,4 +171,4 @@ node tools/smoke-test.js      # 核心逻辑冒烟测试（必须全绿）
   与 `ssh.github.com:443` 可用。origin 已设置为
   `ssh://git@ssh.github.com:443/Flamingo416/memory-drill.git`，推送失败时优先走该地址；
   换设备克隆同样可用：`git clone ssh://git@ssh.github.com:443/Flamingo416/memory-drill.git`。
-- 当前版本：`0.2.0`（2026-08-23）。
+- 当前版本：`0.2.1`（2026-08-24）。

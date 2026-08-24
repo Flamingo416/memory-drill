@@ -79,6 +79,14 @@
   async function resumePractice() {
     const p = Storage.load().practice;
     if (!p) return;
+    // 进度自检：结构缺失或题库为空 → 作废；索引越界（上一轮最后一题已答但未取下一题）→ 推进到下一轮
+    if (!p || !Array.isArray(p.order) || !p.order.length || !Array.isArray(p.pool) || !p.pool.length) {
+      Storage.clearPractice();
+      UI.toast('练习进度已失效，请重新开始', 'warn');
+      gotoView('modes');
+      return;
+    }
+    if (!Number.isFinite(p.index) || p.index >= p.order.length) Core.nextQuestion(p);
     if (p.deckRevision && deck().updatedAt && p.deckRevision !== deck().updatedAt) {
       const ok = await UI.modal({
         title: '数据已更新',
@@ -90,6 +98,7 @@
       gotoView('modes');
       return;
     }
+    Storage.savePractice(p);
     App.practice = p;
     App.phase = 'ask';
     App.lastResult = null;

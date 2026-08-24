@@ -5,7 +5,7 @@
 'use strict';
 
 const Core = (() => {
-  const APP_VERSION = '0.2.0';
+  const APP_VERSION = '0.2.1';
   const SCHEMA_VERSION = 1;
   // 判题时允许从名称末尾剥离的单字后缀（两侧对称剥离，只用于比较，不用于显示）
   const SUFFIX_STRIP = ['线', '路', '站'];

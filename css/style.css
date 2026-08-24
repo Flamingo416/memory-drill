@@ -417,6 +417,14 @@ a { color: var(--accent); }
   margin-bottom: 14px;
 }
 
+.result-q {
+  font-size: 0.95rem;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.result-q .q-type { margin-right: 6px; }
+
 .result-ok { background: rgba(22, 163, 74, 0.12); color: var(--ok); }
 .result-bad { background: rgba(220, 38, 38, 0.12); color: var(--err); }
 

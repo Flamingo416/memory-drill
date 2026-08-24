@@ -52,4 +52,4 @@ node tools/smoke-test.js  # 核心逻辑冒烟测试
 
 ## 版本
 
-当前 `0.2.0`。变更历史见 `CHANGELOG.md`。
+当前 `0.2.1`。变更历史见 `CHANGELOG.md`。
