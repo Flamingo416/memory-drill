@@ -1,5 +1,6 @@
 /* smoke-test.js — 核心逻辑冒烟测试（Node 直接运行：node tools/smoke-test.js）。
  * 覆盖：文本归一化、同名实体合并、多答案条目、判题、轮次循环、导入导出、
+ *       电压等级（分层建题/统计/错题库）、schema v1→v2 迁移、范围导入导出、
  *       加密导出/导入（真 AES-256-GCM + PBKDF2，Node 内置 WebCrypto）。
  * 任何对 js/*.js 的改动都必须保证本测试全绿。 */
 'use strict';
@@ -39,6 +40,16 @@ async function throwsAsync(fn, msg) {
   if (!threw) throw new Error(msg + '：应当抛错但没有');
 }
 
+function throws(fn, msg) {
+  let threw = false;
+  try {
+    fn();
+  } catch (err) {
+    threw = true;
+  }
+  if (!threw) throw new Error(msg + '：应当抛错但没有');
+}
+
 async function t(name, fn) {
   try {
     await fn();
@@ -52,9 +63,18 @@ async function t(name, fn) {
 
 function sampleDeck() {
   let dk = Core.newDeck();
-  dk = Core.upsertEntity(dk, '甲变电站', ['甲一线', '共线']);
-  dk = Core.upsertEntity(dk, '甲变电站', ['甲二线', '甲一线']); // 同名站第二次录入（录入层允许重复）
-  dk = Core.upsertEntity(dk, '乙变电站', ['共线', '乙一线']);
+  dk = Core.upsertEntity(dk, '甲变电站', ['甲一线', '共线'], null, '35');
+  dk = Core.upsertEntity(dk, '甲变电站', ['甲二线', '甲一线'], null, '35'); // 同名站第二次录入（录入层允许重复）
+  dk = Core.upsertEntity(dk, '乙变电站', ['共线', '乙一线'], null, '35');
+  return dk;
+}
+
+// 双电压等级：35kV 甲站(甲一线/共线)；110kV 同名甲站(乙一线)、丙站(共线)
+function twoLevelDeck() {
+  let dk = Core.newDeck();
+  dk = Core.upsertEntity(dk, '甲变电站', ['甲一线', '共线'], null, '35');
+  dk = Core.upsertEntity(dk, '甲变电站', ['乙一线'], null, '110');
+  dk = Core.upsertEntity(dk, '丙变电站', ['共线'], null, '110');
   return dk;
 }
 
@@ -141,6 +161,104 @@ async function main() {
     ok(!Core.gradeItem(gongQ, '丙变电站').correct, '丙变电站应判错');
   });
 
+  console.log('== 电压等级 ==');
+  const two = twoLevelDeck();
+
+  await t('电压等级常量 / kV / isLevel', () => {
+    eq(Core.VOLTAGE_LEVELS, ['35', '66', '110', '220', '330', '500'], '国标等级序列');
+    eq(Core.kV('110'), '110kV', 'kV 展示');
+    ok(Core.isLevel('500'), '500 是合法等级');
+    ok(!Core.isLevel('10'), '10 不是合法等级');
+  });
+
+  await t('upsertEntity：非法等级抛错，更新不改等级', () => {
+    let d = Core.newDeck();
+    throws(() => Core.upsertEntity(d, '站', ['线'], null, '10'), '非法等级');
+    d = Core.upsertEntity(d, '甲变电站', ['甲一线'], null, '35');
+    const eid = d.entities[0].id;
+    d = Core.upsertEntity(d, '甲变电站', ['甲二线'], eid, '110'); // 更新路径：电压参数被忽略
+    eq(d.entities[0].voltage, '35', '更新不改等级');
+    eq(d.entities[0].items.length, 1, '条目已更新');
+  });
+
+  await t('levelStats：仅含有线路的等级、按国标顺序', () => {
+    let dk = Core.newDeck();
+    dk = Core.upsertEntity(dk, '甲站', ['甲一线'], null, '110');
+    dk = Core.upsertEntity(dk, '乙站', ['乙一线'], null, '35');
+    dk = Core.upsertEntity(dk, '空站', [], null, '220'); // 无线路：不进统计
+    const st = Core.levelStats(dk);
+    eq(st.map((x) => x.voltage), ['35', '110'], '只含有线路的等级且有序');
+    eq(st[0].itemCount, 1, '35kV 线路数');
+    eq(st[1].entityCount, 1, '110kV 变电站数');
+  });
+
+  await t('单等级题库不混入其他等级', () => {
+    const p35 = Core.buildPool(two, 'entity', '35');
+    eq(p35.length, 1, '35kV 实体题数');
+    eq(p35[0].id, 'e:35:' + Core.normalizeText('甲变电站'), 'id 带等级');
+    eq(p35[0].voltage, '35', '题带等级字段');
+    const p110 = Core.buildPool(two, 'entity', '110');
+    eq(p110.length, 2, '110kV 实体题数');
+  });
+
+  await t('同名站跨等级 = 两道独立实体题', () => {
+    const all = Core.buildPool(two, 'entity', 'all');
+    const jia = all.filter((q) => q.prompt === '甲变电站');
+    eq(jia.length, 2, '同名站两道题');
+    eq(jia.map((q) => q.id).sort(),
+      ['e:35:' + Core.normalizeText('甲变电站'), 'e:110:' + Core.normalizeText('甲变电站')].sort(),
+      'id 各带等级');
+  });
+
+  await t('条目题答案仅含本等级变电站', () => {
+    const i35 = Core.buildPool(two, 'item', '35').find((q) => q.prompt === '共线');
+    eq(i35.answers, ['甲变电站'], '35kV 共线只答 35kV 甲站');
+    const i110 = Core.buildPool(two, 'item', '110').find((q) => q.prompt === '共线');
+    eq(i110.answers, ['丙变电站'], '110kV 共线只答 110kV 丙站');
+  });
+
+  await t('all 并集 = 各等级题库之和，按国标顺序分块', () => {
+    const all = Core.buildPool(two, 'mixed', 'all');
+    eq(all.length, 7, '35(3) + 110(4) = 7');
+    ok(all.slice(0, 3).every((q) => q.voltage === '35'), '35kV 块在前');
+    ok(all.slice(3).every((q) => q.voltage === '110'), '110kV 块在后');
+    eq(all[0].type, 'entity', '等级块内实体题在前');
+  });
+
+  await t('会话记录范围 scope', () => {
+    const s = Core.createSession(two, 'mixed', null, '110');
+    eq(s.scope, '110', '范围已写入会话');
+    eq(Core.createSession(two, 'entity').scope, 'all', '默认全部');
+  });
+
+  await t('mergeWrongBank：跨范围同题去重', () => {
+    const w35 = Core.buildPool(two, 'entity', '35')[0];
+    const wAll = Core.buildPool(two, 'entity', 'all').find((q) => q.id === w35.id);
+    ok(wAll, '全部范围含同 id 题目');
+    let bank = Core.mergeWrongBank([], [w35]);
+    bank = Core.mergeWrongBank(bank, [wAll]); // 全部范围再错同一题
+    eq(bank.length, 1, '跨范围同题只留一条');
+    const other = Core.buildPool(two, 'entity', '110')[0];
+    bank = Core.mergeWrongBank(bank, [other]);
+    eq(bank.length, 2, '新错题追加');
+  });
+
+  await t('bankCountsByLevel 按国标顺序统计', () => {
+    const q35 = Core.buildPool(two, 'entity', '35')[0];
+    const q110 = Core.buildPool(two, 'entity', '110')[0];
+    const bank = [q110, q35];
+    eq(Core.bankCountsByLevel(bank),
+      [{ voltage: '35', count: 1 }, { voltage: '110', count: 1 }], '排序与计数');
+  });
+
+  await t('错题重练按等级过滤', () => {
+    const q35 = Core.buildPool(two, 'entity', '35')[0];
+    const q110 = Core.buildPool(two, 'entity', '110')[0];
+    const filtered = [q35, q110].filter((q) => q.voltage === '35');
+    eq(filtered.length, 1, '仅 35kV 错题');
+    eq(filtered[0].id, q35.id, '过滤正确');
+  });
+
   console.log('== 练习会话与轮次 ==');
   await t('一轮内不重复覆盖全部题，轮末无缝进入下一轮且跨轮首题不同', () => {
     const s = Core.createSession(dk, 'mixed');
@@ -179,13 +297,14 @@ async function main() {
     eq(st.itemCount, 3, '去重后条目数');
   });
 
-  await t('文本导出 → 文本导入还原（旧明文兼容）', () => {
+  await t('文本导出 → 文本导入还原（旧明文兼容，导入需指定等级）', () => {
     const text = Storage.exportText();
     ok(text.indexOf('【变电站】甲变电站') !== -1, '文本包含站头');
     Storage.resetAll();
-    const st = Storage.importText(text);
+    const st = Storage.importText(text, '35');
     eq(st.entityCount, 2, '导入后实体数');
     eq(st.itemCount, 3, '导入后条目数');
+    ok(Storage.activeDeck().entities.every((e) => e.voltage === '35'), '导入实体为 35kV');
   });
 
   await t('JSON 导出 → JSON 导入还原（旧明文兼容）', () => {
@@ -205,6 +324,145 @@ async function main() {
     Storage.savePractice(s);
     const restored = Storage.load().practice;
     ok(restored && restored.counts.total === 1, '进度已持久化');
+  });
+
+  await t('会话结算合并进错题库（跨会话累积）', () => {
+    Storage.resetAll();
+    Storage.addEntity('甲变电站', ['甲一线']);
+    const s = Core.createSession(Storage.activeDeck(), 'entity');
+    const q = Core.nextQuestion(s);
+    Core.answerCurrent(s, { correct: false, matched: [], wrong: [], missed: q.answers, allAnswers: q.answers }, false);
+    Core.finishSession(s);
+    Storage.saveSessionSummary(s);
+    eq(Storage.load().wrongBank.length, 1, '错题库累积 1 条');
+    const s2 = Core.createSession(Storage.activeDeck(), 'entity');
+    const q2 = Core.nextQuestion(s2);
+    Core.answerCurrent(s2, { correct: false, matched: [], wrong: [], missed: q2.answers, allAnswers: q2.answers }, false);
+    Core.finishSession(s2);
+    Storage.saveSessionSummary(s2);
+    eq(Storage.load().wrongBank.length, 1, '同题再次错误不重复累积');
+    Storage.clearWrongBank();
+    eq(Storage.load().wrongBank.length, 0, '清空错题库');
+    eq(Storage.load().lastWrongQuestions.length, 0, '旧字段同步清空');
+  });
+
+  console.log('== 迁移 v1→v2 ==');
+  const legacyData = () => JSON.stringify({
+    schemaVersion: 1,
+    appVersion: '0.2.1',
+    activeDeckId: 'main',
+    decks: [{
+      id: 'main', title: '变电站 ↔ 出线', type: 'entity-to-items',
+      entityLabel: '变电站', itemLabel: '线路',
+      createdAt: '2026-08-23T00:00:00.000Z', updatedAt: '2026-08-23T00:00:00.000Z',
+      entities: [
+        {
+          id: 'e_1', name: '甲变电站',
+          items: [{ id: 'i_1', name: '甲一线' }],
+          createdAt: '2026-08-23T00:00:00.000Z', updatedAt: '2026-08-23T00:00:00.000Z',
+        },
+      ],
+    }],
+    practice: {
+      id: 's_1', mode: 'mixed',
+      startedAt: '2026-08-23T00:00:00.000Z', updatedAt: '2026-08-23T00:00:00.000Z',
+      deckRevision: '2026-08-23T00:00:00.000Z', round: 1, index: 0, finished: false,
+      pool: [{ id: 'e:甲变电站', type: 'entity', prompt: '甲变电站', answers: ['甲一线'], promptLabel: '变电站', answerLabel: '线路' }],
+      order: [{ id: 'e:甲变电站', type: 'entity', prompt: '甲变电站', answers: ['甲一线'], promptLabel: '变电站', answerLabel: '线路' }],
+      answered: [{
+        qid: 'e:甲变电站', prompt: '甲变电站', type: 'entity', answers: ['甲一线'],
+        result: { correct: false }, gaveUp: false, at: '2026-08-23T00:00:00.000Z',
+      }],
+      wrong: [],
+      counts: { total: 1, correct: 0, wrong: 1, giveUp: 0 },
+    },
+    lastSession: null,
+    lastWrongQuestions: [{
+      id: 'e:甲变电站', type: 'entity', prompt: '甲变电站', answers: ['甲一线'],
+      promptLabel: '变电站', answerLabel: '线路',
+    }],
+  });
+
+  await t('v1 → v2：实体默认 35kV、错题库播种、id 重写', () => {
+    Storage.importJson(legacyData());
+    const d = Storage.load();
+    eq(d.schemaVersion, 2, 'schema 已升 v2');
+    eq(d.decks[0].entities[0].voltage, '35', '实体默认 35kV');
+    eq(d.wrongBank.length, 1, '错题库已播种');
+    eq(d.wrongBank[0].id, 'e:35:甲变电站', '错题 id 重写（保留原始名称段）');
+    eq(d.wrongBank[0].voltage, '35', '错题等级补齐');
+    eq(d.practice.pool[0].id, 'e:35:甲变电站', '续练题目 id 重写');
+    eq(d.practice.answered[0].qid, 'e:35:甲变电站', '已答记录 qid 重写');
+  });
+
+  await t('v1 → v2：名称含冒号的旧 id 不重写（guard）', () => {
+    const legacy = JSON.parse(legacyData());
+    legacy.lastWrongQuestions[0].id = 'e:甲:乙变电站';
+    Storage.importJson(JSON.stringify(legacy));
+    const d = Storage.load();
+    eq(d.wrongBank[0].id, 'e:甲:乙变电站', '含冒号 id 原样保留');
+    eq(d.wrongBank[0].voltage, '35', '等级字段仍补齐');
+  });
+
+  console.log('== 范围导入导出 ==');
+  await t('范围导出：单等级干净数据 / 全部导出含错题库', () => {
+    Storage.resetAll();
+    Storage.addEntity('甲变电站', ['甲一线', '共线'], '35');
+    Storage.addEntity('甲变电站', ['乙一线'], '110');
+    Storage.addEntity('丙变电站', ['共线'], '110');
+    const parsed = JSON.parse(Storage.exportJson('110'));
+    ok(parsed.decks[0].entities.every((e) => e.voltage === '110'), '仅 110kV 实体');
+    eq(parsed.decks[0].entities.length, 2, '110kV 实体数');
+    ok(parsed.wrongBank === undefined, '不含错题库');
+    ok(parsed.practice === undefined, '不含练习进度');
+    const all = JSON.parse(Storage.exportJson('all'));
+    ok(Array.isArray(all.wrongBank), '全部导出含错题库');
+    eq(all.decks[0].entities.length, 3, '全部实体数');
+  });
+
+  await t('范围导入：filterLevel 只导入该等级', () => {
+    const json = Storage.exportJson('all');
+    Storage.resetAll();
+    const st = Storage.importPrepared(json, { filterLevel: '110' });
+    eq(st.entityCount, 2, '仅 110kV 两个站');
+    ok(Storage.activeDeck().entities.every((e) => e.voltage === '110'), '实体等级正确');
+  });
+
+  await t('无等级 JSON 导入：assignLevel 分配等级并剥离运行时字段', () => {
+    Storage.importPrepared(legacyData(), { assignLevel: '220' });
+    const d = Storage.load();
+    eq(d.decks[0].entities[0].voltage, '220', '全部实体归 220kV');
+    eq(d.wrongBank.length, 0, '源错题被剥离');
+    eq(d.practice, null, '源练习进度被剥离');
+  });
+
+  await t('明文文本导入：指定等级 + 非法等级抛错', () => {
+    Storage.resetAll();
+    Storage.addEntity('甲变电站', ['甲一线', '共线'], '35');
+    Storage.addEntity('甲变电站', ['乙一线'], '110');
+    Storage.addEntity('丙变电站', ['共线'], '110');
+    const text = Storage.exportText();
+    Storage.resetAll();
+    const st = Storage.importText(text, '66');
+    eq(st.entityCount, 2, '同名站合并后实体数');
+    eq(st.itemCount, 4, '合并后条目数（甲站 3 条 + 丙站 1 条）');
+    ok(Storage.activeDeck().entities.every((e) => e.voltage === '66'), '实体等级 66kV');
+    throws(() => Storage.importText(text, '10'), '非法等级');
+  });
+
+  await t('inspectImport：识别有等级/无等级/明文文本', async () => {
+    Storage.resetAll();
+    Storage.addEntity('甲变电站', ['甲一线'], '35');
+    Storage.addEntity('丙变电站', ['丙一线'], '110');
+    const leveled = await Storage.inspectImport(Storage.exportJson('all'));
+    eq(leveled.kind, 'leveled', '新格式识别为有等级');
+    eq(leveled.levels, ['35', '110'], '等级列表有序');
+    eq(leveled.entityCount, 2, '实体统计');
+    const legacy = await Storage.inspectImport(legacyData());
+    eq(legacy.kind, 'level-less', 'v1 JSON 识别为无等级');
+    const txt = await Storage.inspectImport(Storage.exportText());
+    eq(txt.kind, 'level-less', '明文文本识别为无等级');
+    eq(txt.entityCount, 2, '文本实体统计');
   });
 
   console.log('== 加密导出 / 导入 ==');
@@ -281,6 +539,17 @@ async function main() {
     Storage.resetAll();
     const st = await Storage.importAny(enc, 'pw-12345678');
     eq(st.entityCount, 1, '解密导入后实体数');
+  });
+
+  await t('加密范围导出（110kV）→ 导入还原', async () => {
+    Storage.resetAll();
+    Storage.addEntity('甲变电站', ['甲一线'], '35');
+    Storage.addEntity('丙变电站', ['丙一线'], '110');
+    const enc = await Storage.exportEncryptedText('pw-12345678', '110');
+    Storage.resetAll();
+    const st = await Storage.importAny(enc, 'pw-12345678');
+    eq(st.entityCount, 1, '仅 110kV 站');
+    eq(Storage.activeDeck().entities[0].voltage, '110', '等级正确');
   });
 
   await t('加密导入密码错误时报错且不覆盖本地数据', async () => {

@@ -5,10 +5,21 @@
 'use strict';
 
 const Core = (() => {
-  const APP_VERSION = '0.2.1';
-  const SCHEMA_VERSION = 1;
+  const APP_VERSION = '0.3.0';
+  const SCHEMA_VERSION = 2;
   // 判题时允许从名称末尾剥离的单字后缀（两侧对称剥离，只用于比较，不用于显示）
   const SUFFIX_STRIP = ['线', '路', '站'];
+  // 电压等级（GB/T 156 标准电压序列，35kV 起 500kV 止），顺序即展示与出题顺序
+  const VOLTAGE_LEVELS = ['35', '66', '110', '220', '330', '500'];
+
+  /** 电压等级展示文案：'35' → '35kV' */
+  function kV(level) {
+    return String(level) + 'kV';
+  }
+
+  function isLevel(v) {
+    return VOLTAGE_LEVELS.indexOf(v) !== -1;
+  }
 
   /* ---------- 工具 ---------- */
 
@@ -87,6 +98,7 @@ const Core = (() => {
       practice: null,
       lastSession: null,
       lastWrongQuestions: [],
+      wrongBank: [],
     };
   }
 
@@ -94,21 +106,25 @@ const Core = (() => {
     return Object.assign({}, deck, { updatedAt: nowIso() });
   }
 
-  function upsertEntity(deck, name, itemNames, existingId = null) {
+  function upsertEntity(deck, name, itemNames, existingId = null, voltage = null) {
     const items = dedupeNames(itemNames).map((n) => ({ id: uid('i_'), name: n }));
     const entities = deck.entities.slice();
     if (existingId) {
       const idx = entities.findIndex((e) => e.id === existingId);
       if (idx === -1) throw new Error('未找到实体：' + existingId);
+      // 更新不改电压等级
       entities[idx] = Object.assign({}, entities[idx], {
         name: String(name).trim(),
         items,
         updatedAt: nowIso(),
       });
     } else {
+      const lv = voltage === null ? '35' : voltage;
+      if (!isLevel(lv)) throw new Error('无效的电压等级：' + lv);
       entities.push({
         id: uid('e_'),
         name: String(name).trim(),
+        voltage: lv,
         items,
         createdAt: nowIso(),
         updatedAt: nowIso(),
@@ -172,14 +188,16 @@ const Core = (() => {
   }
 
   /**
-   * 同名实体合并（按归一化名称）：同名实体的条目取并集。
-   * 出题与统计均基于合并结果；录入层仍保留原始重复记录。
+   * 同名实体合并（按归一化名称，仅在同一电压等级内）：同名实体的条目取并集。
+   * 实体唯一键 = 电压等级 + 归一化名称；出题与统计均基于合并结果；录入层仍保留原始重复记录。
+   * level 为 null 时不按等级过滤（兼容旧调用；出题路径一律显式传等级）。
    */
-  function mergeEntities(deck) {
+  function mergeEntities(deck, level = null) {
     const map = new Map();
     for (const e of deck.entities) {
+      if (level !== null && e.voltage !== level) continue;
       const key = normalizeText(e.name);
-      if (!map.has(key)) map.set(key, { name: e.name, items: [] });
+      if (!map.has(key)) map.set(key, { name: e.name, voltage: e.voltage || '35', items: [] });
       const m = map.get(key);
       for (const it of e.items) {
         const ik = normalizeText(it.name);
@@ -189,34 +207,59 @@ const Core = (() => {
     return Array.from(map.values());
   }
 
-  function deckStats(deck) {
-    const merged = mergeEntities(deck);
+  function deckStats(deck, level = null) {
+    const src = level === null ? deck.entities : deck.entities.filter((e) => e.voltage === level);
+    const merged = mergeEntities(deck, level);
     let rawItemCount = 0;
-    for (const e of deck.entities) rawItemCount += e.items.length;
+    for (const e of src) rawItemCount += e.items.length;
     return {
       entityCount: merged.length,
       itemCount: merged.reduce((s, m) => s + m.items.length, 0),
-      rawEntityCount: deck.entities.length,
+      rawEntityCount: src.length,
       rawItemCount,
     };
   }
 
-  /* ---------- 题库生成 ---------- */
-
-  function buildEntityQuestions(deck) {
-    return mergeEntities(deck).map((m) => ({
-      id: 'e:' + normalizeText(m.name),
-      type: 'entity',
-      prompt: m.name,
-      answers: m.items,
-      promptLabel: deck.entityLabel,
-      answerLabel: deck.itemLabel,
-    }));
+  /** 各电压等级统计（仅含有线路的等级，按国标顺序）——首页蓝框数据来源。 */
+  function levelStats(deck) {
+    const out = [];
+    for (const lv of VOLTAGE_LEVELS) {
+      const st = deckStats(deck, lv);
+      if (st.itemCount > 0) {
+        out.push({
+          voltage: lv,
+          entityCount: st.entityCount,
+          itemCount: st.itemCount,
+          rawEntityCount: st.rawEntityCount,
+          rawItemCount: st.rawItemCount,
+        });
+      }
+    }
+    return out;
   }
 
-  function buildItemQuestions(deck) {
+  /* ---------- 题库生成 ---------- */
+
+  /** 实体题（单等级）：level 为 null 时不分级（旧行为兼容），否则仅该等级且 id 带等级段。 */
+  function buildEntityQuestions(deck, level = null) {
+    return mergeEntities(deck, level)
+      .filter((m) => level !== null || m.items.length > 0)
+      .map((m) => ({
+        id: level === null ? 'e:' + normalizeText(m.name) : 'e:' + level + ':' + normalizeText(m.name),
+        type: 'entity',
+        prompt: m.name,
+        answers: m.items,
+        promptLabel: deck.entityLabel,
+        answerLabel: deck.itemLabel,
+        voltage: level,
+      }));
+  }
+
+  /** 条目题（单等级）：答案仅含该等级变电站；多答案（同等级内同名条目）答一即对。 */
+  function buildItemQuestions(deck, level = null) {
     const map = new Map();
     for (const e of deck.entities) {
+      if (level !== null && e.voltage !== level) continue;
       for (const it of e.items) {
         const key = normalizeText(it.name);
         if (!map.has(key)) map.set(key, { name: it.name, answers: [] });
@@ -225,20 +268,34 @@ const Core = (() => {
       }
     }
     return Array.from(map.values()).map((m) => ({
-      id: 'i:' + normalizeText(m.name),
+      id: level === null ? 'i:' + normalizeText(m.name) : 'i:' + level + ':' + normalizeText(m.name),
       type: 'item',
       prompt: m.name,
       answers: m.answers,
       promptLabel: deck.itemLabel,
       answerLabel: deck.entityLabel,
+      voltage: level,
     }));
   }
 
-  /** mode: 'entity' | 'item' | 'mixed' */
-  function buildPool(deck, mode) {
+  function buildPoolForLevel(deck, mode, level) {
     const questions = [];
-    if (mode === 'entity' || mode === 'mixed') questions.push.apply(questions, buildEntityQuestions(deck));
-    if (mode === 'item' || mode === 'mixed') questions.push.apply(questions, buildItemQuestions(deck));
+    if (mode === 'entity' || mode === 'mixed') questions.push.apply(questions, buildEntityQuestions(deck, level));
+    if (mode === 'item' || mode === 'mixed') questions.push.apply(questions, buildItemQuestions(deck, level));
+    return questions;
+  }
+
+  /**
+   * mode: 'entity' | 'item' | 'mixed'；scope: 'all' 或具体等级。
+   * 'all' = 按国标顺序并集各等级题库（每道题仍归属单一等级，禁止跨等级合并建题）。
+   */
+  function buildPool(deck, mode, scope = 'all') {
+    if (scope !== 'all') return buildPoolForLevel(deck, mode, scope);
+    const questions = [];
+    for (const lv of VOLTAGE_LEVELS) {
+      const qs = buildPoolForLevel(deck, mode, lv);
+      for (const q of qs) questions.push(q);
+    }
     return questions;
   }
 
@@ -273,12 +330,13 @@ const Core = (() => {
     return session.order[session.index];
   }
 
-  function createSession(deck, mode, extraPool = null) {
-    const pool = extraPool ? extraPool.slice() : buildPool(deck, mode);
+  function createSession(deck, mode, extraPool = null, scope = 'all') {
+    const pool = extraPool ? extraPool.slice() : buildPool(deck, mode, scope);
     if (!pool.length) return null;
     return {
       id: uid('s_'),
       mode,
+      scope,
       startedAt: nowIso(),
       updatedAt: nowIso(),
       deckRevision: deck.updatedAt,
@@ -346,9 +404,41 @@ const Core = (() => {
     return session;
   }
 
+  /* ---------- 错题库（跨会话累积） ---------- */
+
+  /** 把一次会话的错题并入错题库：按题目 id 去重，保留原顺序，追加新错题。 */
+  function mergeWrongBank(bank, wrongs) {
+    const out = (Array.isArray(bank) ? bank : []).slice();
+    const seen = new Set();
+    for (const q of out) {
+      if (q && q.id !== undefined) seen.add(q.id);
+    }
+    for (const q of wrongs || []) {
+      if (!q || seen.has(q.id)) continue;
+      seen.add(q.id);
+      out.push(q);
+    }
+    return out;
+  }
+
+  /** 错题库各电压等级题数（按国标顺序，仅含有错题的等级）。 */
+  function bankCountsByLevel(bank) {
+    const counts = {};
+    for (const q of bank || []) {
+      if (!q || VOLTAGE_LEVELS.indexOf(q.voltage) === -1) continue;
+      counts[q.voltage] = (counts[q.voltage] || 0) + 1;
+    }
+    return VOLTAGE_LEVELS
+      .filter((lv) => counts[lv])
+      .map((lv) => ({ voltage: lv, count: counts[lv] }));
+  }
+
   return {
     APP_VERSION,
     SCHEMA_VERSION,
+    VOLTAGE_LEVELS,
+    kV,
+    isLevel,
     uid,
     nowIso,
     normalizeText,
@@ -364,6 +454,7 @@ const Core = (() => {
     clearEntities,
     mergeEntities,
     deckStats,
+    levelStats,
     buildPool,
     buildEntityQuestions,
     buildItemQuestions,
@@ -374,6 +465,8 @@ const Core = (() => {
     nextQuestion,
     answerCurrent,
     finishSession,
+    mergeWrongBank,
+    bankCountsByLevel,
   };
 })();
 

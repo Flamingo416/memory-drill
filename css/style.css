@@ -542,6 +542,162 @@ a { color: var(--accent); }
   margin: 24px 0 8px;
 }
 
+/* ---------- 电压等级 ---------- */
+
+/* 等级色 RGB 三元组（徽章背景用 rgba(var(--lvXX), 0.14)，文字用 rgb(var(--lvXX))） */
+:root {
+  --lv35: 99, 102, 241;
+  --lv66: 6, 182, 212;
+  --lv110: 22, 163, 74;
+  --lv220: 217, 119, 6;
+  --lv330: 220, 38, 38;
+  --lv500: 147, 51, 234;
+}
+
+.v35 { --lv: var(--lv35); }
+.v66 { --lv: var(--lv66); }
+.v110 { --lv: var(--lv110); }
+.v220 { --lv: var(--lv220); }
+.v330 { --lv: var(--lv330); }
+.v500 { --lv: var(--lv500); }
+
+.lvl-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: rgba(var(--lv), 0.14);
+  color: rgb(var(--lv));
+  white-space: nowrap;
+}
+
+.lvl-badge-all {
+  background: var(--chip);
+  color: var(--chip-text);
+}
+
+.mode-icon.v35, .mode-icon.v66, .mode-icon.v110,
+.mode-icon.v220, .mode-icon.v330, .mode-icon.v500 { color: rgb(var(--lv)); }
+
+/* 首屏：按电压等级分行的统计 */
+.stat-line {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+/* 等级范围选择 chips（按钮形态） */
+.chips button.chip {
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.chip.is-selected {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.level-chips { margin-bottom: 12px; }
+
+.scope-banner .btn-row { justify-content: space-between; align-items: center; }
+.scope-label { font-weight: 600; }
+.brand-badge { margin-left: 8px; }
+.hint.err-text { color: var(--err); }
+
+/* ---------- 数据总览（思维导图树形） ---------- */
+
+.mm-root { text-align: center; }
+.mm-root-title { font-size: 1.15rem; font-weight: 700; margin-bottom: 4px; }
+.mm-tree { margin-top: 14px; }
+
+.mm-level {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  margin: 10px 0;
+  background: var(--card);
+  overflow: hidden;
+}
+
+.mm-level > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 600;
+}
+
+.mm-level > summary::-webkit-details-marker { display: none; }
+.mm-level > summary::after {
+  content: '▸';
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+.mm-level[open] > summary::after { transform: rotate(90deg); }
+.mm-level[open] > summary { border-bottom: 1px solid var(--border); }
+
+.mm-stations { padding: 6px 16px 10px; }
+
+.mm-station {
+  border-left: 1px dashed var(--border);
+  margin-left: 8px;
+  padding-left: 12px;
+}
+
+.mm-station > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.95rem;
+}
+
+.mm-station > summary::-webkit-details-marker { display: none; }
+.mm-station > summary::after {
+  content: '▸';
+  color: var(--muted);
+  font-size: 0.8rem;
+  transition: transform 0.15s ease;
+}
+.mm-station[open] > summary::after { transform: rotate(90deg); }
+
+.mm-node {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.mm-count { font-size: 0.85rem; }
+.mm-lines { padding: 0 0 8px 20px; }
+.mm-lines .chips { margin: 4px 0; }
+
+/* ---------- 弹窗选项列表 ---------- */
+
+.modal-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 56vh;
+  overflow-y: auto;
+  margin-top: 12px;
+}
+
+.modal-opt { text-align: left; }
+.modal-opt .hint { display: block; font-size: 0.8rem; color: var(--muted); }
+
 /* ---------- 小屏适配 ---------- */
 
 @media (max-width: 480px) {
@@ -549,4 +705,6 @@ a { color: var(--accent); }
   .hero h1 { font-size: 1.35rem; }
   .btn { padding: 10px 14px; }
   .topbar { flex-wrap: wrap; }
+  .stat-line { font-size: 0.78rem; }
+  .mm-stations { padding: 4px 10px 8px; }
 }

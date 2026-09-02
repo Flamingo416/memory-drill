@@ -9,7 +9,10 @@
     phase: 'ask',          // 'ask' | 'result'
     lastResult: null,      // 最近一次判题结果
     chips: [],             // 实体题答题过程中已输入的条目
-    record: { mode: 'append', name: '', lines: [] },
+    record: { mode: 'append', name: '', lines: [], level: null }, // level = 本次录入电压等级
+    practiceScope: 'all',  // 练习范围：'all' 或具体等级
+    overviewLevel: 'all',  // 数据修改当前筛选等级
+    exportScope: 'all',    // 设置页导出范围
   };
 
   /* ---------- 基础 ---------- */
@@ -18,23 +21,40 @@
     return Storage.activeDeck();
   }
 
+  function resetRecordState(mode) {
+    App.record = { mode, name: '', lines: [], level: null };
+  }
+
   function gotoView(view, opts = {}) {
     if (view === 'record') {
+      // 未选电压等级先回等级选择页
+      if (!App.record.level) {
+        view = 'record-level';
+      } else {
+        App.record.mode = opts.recordMode || App.record.mode;
+      }
+    }
+    if (view === 'record-level') {
       App.record.mode = opts.recordMode ||
         (deck().entities.length ? 'append' : 'new');
     }
+    const sameView = view === App.currentView;
     App.currentView = view;
     const renderers = {
       home: UI.renderHome,
       modes: UI.renderModes,
       record: UI.renderRecord,
+      'record-level': UI.renderRecordLevel,
+      'practice-scope': UI.renderPracticeScope,
+      'retry-scope': UI.renderRetryScope,
+      mindmap: UI.renderMindmap,
       overview: UI.renderOverview,
       practice: UI.renderPractice,
       summary: UI.renderSummary,
       settings: UI.renderSettings,
     };
     (renderers[view] || UI.renderHome)();
-    window.scrollTo({ top: 0 });
+    if (!sameView) window.scrollTo({ top: 0 });
   }
 
   function rerender() {
@@ -47,12 +67,12 @@
 
   /* ---------- 练习流程 ---------- */
 
-  function startSession(mode, extraPool) {
+  function startSession(mode, extraPool, scope) {
     const dk = deck();
-    const s = Core.createSession(dk, mode, extraPool);
+    const s = Core.createSession(dk, mode, extraPool, scope);
     if (!s) {
       UI.toast('题库为空，请先录入数据', 'warn');
-      gotoView('record', { recordMode: 'new' });
+      gotoView('record-level', { recordMode: 'new' });
       return;
     }
     App.practice = s;
@@ -64,16 +84,17 @@
   }
 
   function startPractice(mode) {
-    startSession(mode, null);
+    startSession(mode, null, App.practiceScope);
   }
 
-  function retryWrong() {
-    const wrong = Storage.load().lastWrongQuestions;
-    if (!wrong || !wrong.length) {
+  function retryWrong(level = 'all') {
+    const bank = Storage.load().wrongBank || [];
+    const pool = level === 'all' ? bank : bank.filter((q) => q.voltage === level);
+    if (!pool.length) {
       UI.toast('暂无错题', 'warn');
       return;
     }
-    startSession('retry', wrong);
+    startSession('retry', pool, level);
   }
 
   async function resumePractice() {
@@ -209,22 +230,28 @@
       UI.toast('请至少添加一条' + deck().itemLabel, 'warn');
       return;
     }
+    const level = App.record.level;
+    if (!Core.isLevel(level)) {
+      UI.toast('请先选择电压等级', 'warn');
+      gotoView('record-level', { recordMode: App.record.mode });
+      return;
+    }
     const dk = deck();
-    const merged = Core.mergeEntities(dk);
+    const merged = Core.mergeEntities(dk, level);
     const dup = merged.some((m) => Core.normalizeText(m.name) === Core.normalizeText(name));
     if (dup) {
       const ok = await UI.modal({
         title: '重复提醒',
-        message: '已存在同名' + dk.entityLabel + '「' + name + '」。仍要保存吗？（出题时会按名称合并）',
+        message: Core.kV(level) + ' 已存在同名' + dk.entityLabel + '「' + name + '」。仍要保存吗？（出题时仅在' + Core.kV(level) + '内按名称合并）',
         confirmText: '仍要保存',
       });
       if (!ok) return;
     }
-    Storage.addEntity(name, App.record.lines);
+    Storage.addEntity(name, App.record.lines, level);
     const count = App.record.lines.length;
     App.record.lines = [];
     App.record.name = '';
-    UI.toast('已保存「' + name + '」（' + count + ' 条' + deck().itemLabel + '）', 'success');
+    UI.toast('已保存「' + name + '」（' + Core.kV(level) + ' · ' + count + ' 条' + deck().itemLabel + '）', 'success');
     UI.renderRecord();
   }
 
@@ -344,7 +371,7 @@
     if (!ok) return;
     Storage.resetAll();
     App.practice = null;
-    App.record = { mode: 'append', name: '', lines: [] };
+    resetRecordState('append');
     gotoView('home');
     UI.toast('数据已清空', 'success');
   }
@@ -365,16 +392,17 @@
     });
     if (!pwd) return;
     try {
-      const content = await Storage.exportEncryptedJson(pwd);
+      const content = await Storage.exportEncryptedJson(pwd, App.exportScope);
       const blob = new Blob([content], { type: 'application/json' });
       const a = document.createElement('a');
       const d = new Date();
       const pad = (n) => String(n).padStart(2, '0');
       a.href = URL.createObjectURL(blob);
-      a.download = '记忆训练数据-加密-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json';
+      a.download = '记忆训练数据-加密' + (App.exportScope !== 'all' ? '-' + Core.kV(App.exportScope) : '') +
+        '-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json';
       a.click();
       URL.revokeObjectURL(a.href);
-      UI.toast('已导出加密 JSON 文件', 'success');
+      UI.toast('已导出加密 JSON 文件（' + (App.exportScope === 'all' ? '全部' : Core.kV(App.exportScope)) + '）', 'success');
     } catch (err) {
       UI.toast('导出失败：' + err.message, 'error');
     }
@@ -394,10 +422,10 @@
     });
     if (!pwd) return;
     try {
-      const text = await Storage.exportEncryptedText(pwd);
+      const text = await Storage.exportEncryptedText(pwd, App.exportScope);
       try {
         await navigator.clipboard.writeText(text);
-        UI.toast('已复制加密文本到剪贴板，可粘贴到微信/邮件传输', 'success');
+        UI.toast('已复制加密文本到剪贴板（' + (App.exportScope === 'all' ? '全部' : Core.kV(App.exportScope)) + '），可粘贴到微信/邮件传输', 'success');
       } catch (err) {
         await UI.promptArea('手动复制', {
           message: '自动复制失败，请手动全选复制以下加密文本：',
@@ -429,6 +457,32 @@
         return;
       }
     }
+    let info;
+    try {
+      info = await Storage.inspectImport(plain !== null ? plain : text);
+    } catch (err) {
+      UI.toast('读取失败：' + err.message, 'error');
+      return;
+    }
+    let choice = null;
+    if (info.kind === 'leveled') {
+      choice = await UI.modal({
+        title: '选择导入范围',
+        message: '该数据包含电压等级。选择「全部」或只导入其中一个等级（其他等级的数据将被丢弃）。',
+        options: [{ value: 'all', label: '全部导入（' + info.entityCount + ' 个' + deck().entityLabel + '）' }]
+          .concat(info.levels.map((v) => ({
+            value: v,
+            label: '仅导入 ' + Core.kV(v),
+          }))),
+      });
+    } else {
+      choice = await UI.modal({
+        title: '选择目标电压等级',
+        message: '该数据不包含电压等级信息，导入时全部数据将归入所选等级。',
+        options: Core.VOLTAGE_LEVELS.map((v) => ({ value: v, label: Core.kV(v) })),
+      });
+    }
+    if (!choice) return;
     const ok = await UI.modal({
       title: '导入数据',
       message: '导入将覆盖本机当前的全部数据（来源：' + source + '），确定继续吗？',
@@ -438,15 +492,15 @@
     if (!ok) return;
     try {
       let stats;
-      if (plain !== null) {
-        stats = Storage.importJson(plain);
-      } else if (fmt === 'plain-json') {
-        stats = Storage.importJson(text);
+      if (info.format === 'plain-text') {
+        stats = Storage.importText(text, choice);
+      } else if (info.kind === 'leveled') {
+        stats = Storage.importPrepared(info.plain, choice === 'all' ? {} : { filterLevel: choice });
       } else {
-        stats = Storage.importText(text);
+        stats = Storage.importPrepared(info.plain, { assignLevel: choice });
       }
       App.practice = null;
-      App.record = { mode: 'append', name: '', lines: [] };
+      resetRecordState('append');
       UI.toast('导入成功：' + stats.entityCount + ' 个' + deck().entityLabel +
         '、' + stats.itemCount + ' 条' + deck().itemLabel, 'success');
       gotoView('overview');
@@ -474,24 +528,63 @@
 
       switch (act) {
         case 'goto': {
-          const view = el.dataset.view;
-          const recordMode = el.dataset.recordMode;
-          if (view === 'record' && recordMode === 'new' && deck().entities.length) {
+          gotoView(el.dataset.view, { recordMode: el.dataset.recordMode });
+          break;
+        }
+        case 'pick-record-level': {
+          const level = el.dataset.level;
+          const mode = el.dataset.recordMode || 'append';
+          if (mode === 'new' && deck().entities.length) {
             const ok = await UI.modal({
               title: '全新录入',
-              message: '将清空已保存的全部数据后重新开始，确定吗？',
+              message: '将清空已保存的全部电压等级的数据后重新开始，确定吗？',
               confirmText: '清空并重新录入',
               danger: true,
             });
             if (!ok) return;
             Storage.resetAll();
-            App.record = { mode: 'new', name: '', lines: [] };
+            App.practice = null;
           }
-          gotoView(view, { recordMode });
+          resetRecordState(mode);
+          App.record.level = level;
+          gotoView('record', { recordMode: mode });
+          break;
+        }
+        case 'pick-practice-scope': {
+          App.practiceScope = el.dataset.level || 'all';
+          gotoView('modes');
+          break;
+        }
+        case 'pick-retry-scope': retryWrong(el.dataset.level || 'all'); break;
+        case 'overview-level': {
+          App.overviewLevel = el.dataset.level || 'all';
+          UI.renderOverview();
+          break;
+        }
+        case 'export-level': {
+          App.exportScope = el.dataset.level || 'all';
+          UI.renderSettings();
+          break;
+        }
+        case 'clear-wrong-bank': {
+          const bank = Storage.load().wrongBank || [];
+          if (!bank.length) {
+            UI.toast('暂无错题', 'warn');
+            break;
+          }
+          const ok = await UI.modal({
+            title: '清空错题库',
+            message: '将清空全部 ' + bank.length + ' 道错题记录（不影响已录入数据与练习进度）。确定吗？',
+            confirmText: '清空',
+            danger: true,
+          });
+          if (!ok) break;
+          Storage.clearWrongBank();
+          UI.toast('错题库已清空', 'success');
+          rerender();
           break;
         }
         case 'start-practice': startPractice(el.dataset.mode); break;
-        case 'retry-wrong': retryWrong(); break;
         case 'continue-practice': resumePractice(); break;
         case 'submit-entity': submitEntity(); break;
         case 'give-up': giveUp(); break;
